@@ -49,12 +49,33 @@ struct PlayerView: View {
     }
 
     private var profile: ReadingProfile { preferences.profile }
-    private var reducePlayerMotion: Bool { reduceMotion || profile.prefersReducedMotion }
-    private var simpleControls: Bool { profile.simplifiesControls }
-    private var effectiveFont: Double {
-        PromptTypography.fontSize(base: session.fontSize, profile: profile, accessibilitySize: typeSize.isAccessibilitySize)
+    private var accessibilityContext: AccessibilityContext {
+        AccessibilityContext(
+            profile: profile,
+            reduceMotion: reduceMotion,
+            increaseContrast: UIAccessibility.isDarkerSystemColorsEnabled,
+            differentiateWithoutColor: UIAccessibility.shouldDifferentiateWithoutColor,
+            boldText: UIAccessibility.isBoldTextEnabled,
+            accessibilityTextSize: typeSize.isAccessibilitySize,
+            voiceOver: UIAccessibility.isVoiceOverRunning,
+            switchControl: UIAccessibility.isSwitchControlRunning
+        )
     }
-    private var effectiveSpacing: Double { PromptTypography.lineSpacing(base: session.lineSpacing, profile: profile) }
+    private var presentation: PromptPresentation {
+        AccessibilityPresentation.prompt(
+            baseFont: session.fontSize,
+            baseSpacing: session.lineSpacing,
+            theme: session.theme,
+            gesturesEnabled: preferences.gestureControlsEnabled && session.countdownValue == nil,
+            context: accessibilityContext
+        )
+    }
+    private var playFeedback: ControlFeedback {
+        AccessibilityPresentation.playFeedback(
+            playing: session.playing || session.countdownValue != nil,
+            hapticsEnabled: preferences.hapticsEnabled
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -65,11 +86,13 @@ struct PlayerView: View {
                     highlights: script.highlights,
                     playing: session.playing,
                     speed: session.speed,
-                    fontSize: effectiveFont,
-                    lineSpacing: effectiveSpacing,
-                    theme: session.theme,
+                    fontSize: presentation.fontSize,
+                    lineSpacing: presentation.lineSpacing,
+                    theme: presentation.theme,
                     mirrored: session.mirror,
-                    gesturesEnabled: preferences.gestureControlsEnabled && session.countdownValue == nil,
+                    gesturesEnabled: presentation.gesturesEnabled,
+                    reduceMotion: presentation.reduceMotion,
+                    boldText: presentation.boldText,
                     transparentBackground: false,
                     resetToken: resetToken,
                     seekToken: seekToken,
@@ -93,8 +116,8 @@ struct PlayerView: View {
                 )
                 if session.focus {
                     Rectangle()
-                        .fill(session.theme == .light ? Color.black.opacity(0.12) : Color.white.opacity(0.18))
-                        .frame(height: UIAccessibility.isDarkerSystemColorsEnabled || profile.prefersHighContrast ? 4 : 2)
+                        .fill(presentation.theme == .light ? Color.black.opacity(0.12) : Color.white.opacity(0.18))
+                        .frame(height: presentation.focusThickness)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -107,7 +130,7 @@ struct PlayerView: View {
                         .accessibilityLabel("Starting in \(countdown)")
                 }
             }
-            .overlay(alignment: .top) { playerChrome }
+            .safeAreaInset(edge: .top, spacing: 0) { playerChrome }
             .safeAreaInset(edge: .bottom, spacing: 0) { transport }
             .background { KeyCommandHost(onKey: handleKey).frame(width: 0, height: 0) }
             .toolbar(.hidden, for: .navigationBar)
@@ -176,28 +199,36 @@ struct PlayerView: View {
                 .tint(CuevoraTheme.primary)
                 .accessibilityLabel("Estimated progress")
                 .accessibilityValue("\(Int(progress * 100)) percent")
-            HStack {
-                Text(ReadTime.clock(elapsed))
-                Spacer()
-                Text("About \(ReadTime.clock(remaining)) left")
+            if presentation.showEstimates {
+                HStack {
+                    Text(ReadTime.clock(elapsed))
+                    Spacer()
+                    Text("About \(ReadTime.clock(remaining)) left")
+                }
+                .font((presentation.prominentEstimates ? Font.body : Font.caption).monospacedDigit())
+                .foregroundStyle(deckMuted)
+                .accessibilityElement(children: .combine)
             }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(deckMuted)
-            .accessibilityElement(children: .combine)
+            if presentation.theme != session.theme {
+                Text("High contrast is on, so the prompt uses the high-contrast theme.")
+                    .font(.caption)
+                    .foregroundStyle(deckMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 18) {
                 roundButton("Reset", systemImage: "backward.end.fill", ink: deckInk, fill: deckButtonFill) { reset() }
                 roundButton("Back 10 percent", systemImage: "gobackward.10", ink: deckInk, fill: deckButtonFill) { seek(by: -0.1) }
-                Button(session.playing || session.countdownValue != nil ? "Pause" : "Play", systemImage: session.playing || session.countdownValue != nil ? "pause.fill" : "play.fill") { togglePlay() }
+                Button(playFeedback.visibleLabel, systemImage: playFeedback.visibleLabel == "Pause" ? "pause.fill" : "play.fill") { togglePlay() }
                     .font(.title)
                     .labelStyle(.iconOnly)
                     .foregroundStyle(.white)
                     .frame(width: 64, height: 64)
                     .background(CuevoraTheme.primary, in: Circle())
-                    .accessibilityLabel(session.playing || session.countdownValue != nil ? "Pause" : "Play")
+                    .accessibilityLabel(playFeedback.visibleLabel)
                 roundButton("Forward 10 percent", systemImage: "goforward.10", ink: deckInk, fill: deckButtonFill) { seek(by: 0.1) }
                 optionsMenu
             }
-            if !simpleControls { speedControls }
+            if presentation.showSpeedControl { speedControls }
             if let message = speech.message, voiceOn {
                 Text(message)
                     .font(.caption)
@@ -224,7 +255,9 @@ struct PlayerView: View {
             }
             Button("Rehearse", systemImage: "waveform") { showRehearsal = true }
             Button(voiceOn ? "Stop Voice Commands" : "Start Voice Commands") { toggleVoice() }
-            Text("Tap the sides to skip. Double-tap to play or pause. Pinch to change text size.")
+            Text(presentation.gesturesEnabled
+                 ? "Tap the sides to skip. Double-tap to play or pause. Pinch to change text size."
+                 : "Use the buttons. Gestures are off.")
         }
         .font(.title3)
         .labelStyle(.iconOnly)
@@ -251,36 +284,47 @@ struct PlayerView: View {
             .accessibilityElement(children: .combine)
             HStack(spacing: 8) {
                 ForEach(PlaybackEngine.presets, id: \.self) { preset in
-                    Button(preset.formatted(.number.precision(.fractionLength(0)))) {
+                    let selected = session.speed == preset
+                    Button {
                         session.setSpeed(preset)
                         manualOverrideUntil = Date().addingTimeInterval(8)
+                    } label: {
+                        HStack(spacing: 4) {
+                            if presentation.selectionUsesShape && selected {
+                                Image(systemName: "checkmark")
+                            }
+                            Text(preset.formatted(.number.precision(.fractionLength(0))))
+                        }
                     }
                     .buttonStyle(.bordered)
-                    .tint(session.speed == preset ? CuevoraTheme.primary : deckInk)
+                    .tint(selected ? CuevoraTheme.primary : deckInk)
                     .accessibilityLabel("Speed \(Int(preset))")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
                 Text(speedNote)
                     .font(.caption)
                     .foregroundStyle(deckMuted)
             }
-            Button {
-                showTextControls.toggle()
-            } label: {
-                HStack {
-                    Text(showTextControls ? "Hide text size" : "Text size")
-                    Spacer()
-                    Image(systemName: showTextControls ? "chevron.up" : "chevron.down")
+            if presentation.showAppearanceControls {
+                Button {
+                    showTextControls.toggle()
+                } label: {
+                    HStack {
+                        Text(showTextControls ? "Hide text size" : "Text size")
+                        Spacer()
+                        Image(systemName: showTextControls ? "chevron.up" : "chevron.down")
+                    }
                 }
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(deckInk)
-            .accessibilityLabel(showTextControls ? "Hide text size" : "Show text size")
-            if showTextControls {
-                labeledSlider("Text", value: $session.fontSize, range: 16...72, step: 1) {
-                    Text("\(Int(session.fontSize))")
-                }
-                labeledSlider("Spacing", value: $session.lineSpacing, range: 1...3, step: 0.1) {
-                    Text(session.lineSpacing.formatted(.number.precision(.fractionLength(1))))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(deckInk)
+                .accessibilityLabel(showTextControls ? "Hide text size" : "Show text size")
+                if showTextControls {
+                    labeledSlider("Text", value: $session.fontSize, range: 16...72, step: 1) {
+                        Text("\(Int(session.fontSize))")
+                    }
+                    labeledSlider("Spacing", value: $session.lineSpacing, range: 1...3, step: 0.1) {
+                        Text(session.lineSpacing.formatted(.number.precision(.fractionLength(1))))
+                    }
                 }
             }
         }
@@ -328,7 +372,7 @@ struct PlayerView: View {
             watchCountdown()
         }
         updateAwake()
-        CuevoraHaptics.impact(enabled: preferences.hapticsEnabled)
+        CuevoraHaptics.impact(enabled: playFeedback.haptics)
     }
 
     private func pause() {
