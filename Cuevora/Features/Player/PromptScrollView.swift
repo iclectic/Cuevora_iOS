@@ -163,6 +163,10 @@ struct PromptScroll: UIViewRepresentable {
         var pinch: UIPinchGestureRecognizer?
         var engine = PlaybackEngine()
         var lastTime: CFTimeInterval?
+        /// The scroll moves every frame, but SwiftUI state is published less often. Rebuilding the player
+        /// at frame rate kept open menus from scrolling and starved other main-thread work.
+        static let publishInterval: CFTimeInterval = 0.1
+        var lastPublished: CFTimeInterval = 0
         var lastReset = 0
         var lastSeek = 0
         var lastNudge = 0
@@ -183,6 +187,8 @@ struct PromptScroll: UIViewRepresentable {
             applying = true
             scroll.setContentOffset(CGPoint(x: 0, y: engine.offset), animated: false)
             applying = false
+            guard completed || link.timestamp - lastPublished >= Self.publishInterval else { return }
+            lastPublished = link.timestamp
             let progress = engine.progress
             let elapsed = engine.elapsed
             let remaining = engine.estimatedRemainingSeconds

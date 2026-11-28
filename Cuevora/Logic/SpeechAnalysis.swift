@@ -57,7 +57,7 @@ public enum VoiceCommands {
         return .unknown
     }
 
-    private static func tokenize(_ transcript: String) -> [String] {
+    static func tokenize(_ transcript: String) -> [String] {
         transcript.lowercased().split { !$0.isLetter }.map(String.init)
     }
 
@@ -76,6 +76,46 @@ public enum SpeechIntake {
     public static func command(transcript: String, confidence: Double, isFinal: Bool) -> VoiceCommand {
         guard isFinal, confidence >= minimumCommandConfidence else { return .unknown }
         return VoiceCommands.parse(transcript)
+    }
+}
+
+/// A live recognizer keeps growing one partial transcript and rarely marks it final.
+/// Each pause closes an utterance, and only the words since the last pause are read as a command.
+/// After a pause the recognizer may also drop what it heard and start a fresh transcript, so words are
+/// compared rather than counted.
+public struct VoiceCommandStream: Equatable {
+    public static let settleDelay: Double = 0.6
+    /// A partial arriving this long after the previous one starts a new utterance, even if its words repeat the last command.
+    public static let silenceGap: Double = 1.0
+
+    private var consumed: [String] = []
+    private var latest: [String] = []
+
+    public var consumedWords: Int { consumed.count }
+
+    public init() {}
+
+    public mutating func update(_ transcript: String, afterSilence: Bool = false) {
+        latest = VoiceCommands.tokenize(transcript)
+        if latest.starts(with: consumed) {
+            if latest.count == consumed.count && afterSilence { consumed = [] }
+        } else if consumed.starts(with: latest) {
+            consumed = afterSilence ? [] : latest
+        } else {
+            consumed = []
+        }
+    }
+
+    public mutating func settle() -> VoiceCommand {
+        guard latest.count > consumed.count else { return .unknown }
+        let utterance = latest[consumed.count...].joined(separator: " ")
+        consumed = latest
+        return VoiceCommands.parse(utterance)
+    }
+
+    public mutating func restart() {
+        consumed = []
+        latest = []
     }
 }
 
