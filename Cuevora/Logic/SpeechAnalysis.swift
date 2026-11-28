@@ -57,7 +57,7 @@ public enum VoiceCommands {
         return .unknown
     }
 
-    private static func tokenize(_ transcript: String) -> [String] {
+    static func tokenize(_ transcript: String) -> [String] {
         transcript.lowercased().split { !$0.isLetter }.map(String.init)
     }
 
@@ -76,6 +76,34 @@ public enum SpeechIntake {
     public static func command(transcript: String, confidence: Double, isFinal: Bool) -> VoiceCommand {
         guard isFinal, confidence >= minimumCommandConfidence else { return .unknown }
         return VoiceCommands.parse(transcript)
+    }
+}
+
+/// A live recognizer keeps growing one partial transcript and rarely marks it final.
+/// Each pause closes an utterance, and only the words since the last pause are read as a command.
+public struct VoiceCommandStream: Equatable {
+    public static let settleDelay: Double = 0.6
+
+    public private(set) var consumedWords = 0
+    private var latest: [String] = []
+
+    public init() {}
+
+    public mutating func update(_ transcript: String) {
+        latest = VoiceCommands.tokenize(transcript)
+        if latest.count < consumedWords { consumedWords = latest.count }
+    }
+
+    public mutating func settle() -> VoiceCommand {
+        guard latest.count > consumedWords else { return .unknown }
+        let utterance = latest[consumedWords...].joined(separator: " ")
+        consumedWords = latest.count
+        return VoiceCommands.parse(utterance)
+    }
+
+    public mutating func restart() {
+        consumedWords = 0
+        latest = []
     }
 }
 

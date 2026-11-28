@@ -11,6 +11,31 @@ final class SpeechJourneyTests: XCTestCase {
         XCTAssertEqual(SpeechIntake.command(transcript: "please go back", confidence: 0.8, isFinal: true), .reset)
     }
 
+    func testALiveTranscriptCommandsAfterEachPause() {
+        var stream = VoiceCommandStream()
+        stream.update("Play")
+        XCTAssertEqual(stream.settle(), .play)
+        XCTAssertEqual(stream.settle(), .unknown)
+
+        stream.update("Play pause")
+        XCTAssertEqual(stream.settle(), .pause)
+
+        stream.update("Play pause I will play the role of Hamlet")
+        XCTAssertEqual(stream.settle(), .unknown)
+
+        stream.update("Play pause I will play the role of Hamlet speed up please")
+        XCTAssertEqual(stream.settle(), .faster)
+
+        stream.update("Play")
+        XCTAssertEqual(stream.settle(), .unknown)
+        stream.update("Play stop")
+        XCTAssertEqual(stream.settle(), .stop)
+
+        stream.restart()
+        stream.update("Go back")
+        XCTAssertEqual(stream.settle(), .reset)
+    }
+
     func testOfflineLossAndRecordingDoNotOpenAServerPath() {
         let offline = SpeechGate(onDeviceSupported: true, permissionGranted: true, recordingInProgress: false, localeIdentifier: "en-GB", networkReachable: false)
         XCTAssertTrue(offline.canListen)

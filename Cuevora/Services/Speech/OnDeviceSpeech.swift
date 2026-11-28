@@ -17,6 +17,13 @@ final class OnDeviceSpeech: NSObject, ObservableObject {
     private let audioEngine = AVAudioEngine()
     private var recordingInProgress = false
     private var tapInstalled = false
+    private var commandStream = VoiceCommandStream()
+    private var settleTask: Task<Void, Never>?
+    /// Each start gets a new number, so a cancelled task's late callback cannot stop or restart a newer one.
+    private var generation = 0
+    private var quickFailures = 0
+    private var taskStartedAt = Date()
+    private var heardSpeechInTask = false
 
     var localeIdentifier: String { Locale.current.identifier }
 
@@ -28,6 +35,7 @@ final class OnDeviceSpeech: NSObject, ObservableObject {
     }
 
     func start() {
+        quickFailures = 0
         let gate = SpeechGate(
             onDeviceSupported: SFSpeechRecognizer(locale: .current)?.supportsOnDeviceRecognition == true,
             permissionGranted: SFSpeechRecognizer.authorizationStatus() != .denied && SFSpeechRecognizer.authorizationStatus() != .restricted,
@@ -54,6 +62,10 @@ final class OnDeviceSpeech: NSObject, ObservableObject {
     }
 
     func stop(reason: String? = nil) {
+        generation += 1
+        settleTask?.cancel()
+        settleTask = nil
+        commandStream.restart()
         if audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled {
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -106,34 +118,81 @@ final class OnDeviceSpeech: NSObject, ObservableObject {
             return
         }
         listening = true
-        message = SpeechPrivacy.onDeviceNote
+        message = "Listening on this device. Say play, pause, faster, slower or go back, then pause for a moment."
+        let taskGeneration = generation
+        taskStartedAt = Date()
+        heardSpeechInTask = false
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, taskGeneration == self.generation else { return }
                 if let result {
+                    self.heardSpeechInTask = true
+                    self.quickFailures = 0
                     let text = result.bestTranscription.formattedString
                     self.lastTranscript = text
-                    guard result.isFinal else { return }
-                    let event = TranscriptEvent(
-                        transcript: text,
-                        confidence: Double(result.bestTranscription.segments.last?.confidence ?? 0),
-                        isFinal: true,
-                        timestamp: Date().timeIntervalSince1970 * 1000,
-                        source: "on-device"
-                    )
-                    self.events.append(event)
-                    if self.events.count > 50 { self.events.removeFirst(self.events.count - 50) }
-                    let command = SpeechIntake.command(transcript: text, confidence: event.confidence, isFinal: true)
-                    if command != .unknown {
-                        self.latestCommand = command
-                        self.commandToken += 1
+                    self.commandStream.update(text)
+                    if result.isFinal {
+                        self.recordFinal(text, confidence: Double(result.bestTranscription.segments.last?.confidence ?? 0))
+                        self.settleCommand()
+                        self.restartAfterTaskEnded()
+                        return
                     }
+                    self.scheduleSettle(generation: taskGeneration)
                 }
                 if error != nil {
-                    let gate = SpeechGate(onDeviceSupported: true, permissionGranted: true, recordingInProgress: false, localeIdentifier: self.localeIdentifier, recognizerAvailable: false)
-                    self.stop(reason: gate.unavailableReason)
+                    self.settleCommand()
+                    if !self.heardSpeechInTask && Date().timeIntervalSince(self.taskStartedAt) < 2 {
+                        self.quickFailures += 1
+                    }
+                    if self.quickFailures >= 3 {
+                        let gate = SpeechGate(onDeviceSupported: true, permissionGranted: true, recordingInProgress: false, localeIdentifier: self.localeIdentifier, recognizerAvailable: false)
+                        self.stop(reason: gate.unavailableReason)
+                    } else {
+                        self.restartAfterTaskEnded()
+                    }
                 }
             }
+        }
+    }
+
+    private func scheduleSettle(generation taskGeneration: Int) {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(VoiceCommandStream.settleDelay))
+            guard !Task.isCancelled, taskGeneration == self.generation else { return }
+            self.settleCommand()
+        }
+    }
+
+    private func settleCommand() {
+        settleTask?.cancel()
+        settleTask = nil
+        let command = commandStream.settle()
+        guard command != .unknown else { return }
+        latestCommand = command
+        commandToken += 1
+        message = "Heard “\(command.rawValue)”. Still listening."
+    }
+
+    private func recordFinal(_ text: String, confidence: Double) {
+        events.append(TranscriptEvent(
+            transcript: text,
+            confidence: confidence,
+            isFinal: true,
+            timestamp: Date().timeIntervalSince1970 * 1000,
+            source: "on-device"
+        ))
+        if events.count > 50 { events.removeFirst(events.count - 50) }
+    }
+
+    /// The recognizer ends a task after silence or at a final result. Listening continues until the person turns it off.
+    private func restartAfterTaskEnded() {
+        guard listening, !recordingInProgress else { return }
+        let restartGeneration = generation
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard restartGeneration == self.generation, self.listening, !self.recordingInProgress else { return }
+            self.begin()
         }
     }
 }
