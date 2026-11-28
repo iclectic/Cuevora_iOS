@@ -29,6 +29,7 @@ struct PlayerView: View {
     @State private var voiceOn: Bool
     @State private var previousIdleDisabled = false
     @State private var holdingAwake = false
+    @State private var showTextControls = false
 
     init(script: Script, preferences: AppPreferences, initialProgress: Double) {
         self.script = script
@@ -148,12 +149,16 @@ struct PlayerView: View {
                 if scenePhase != .active {
                     pause()
                     saveProgress()
+                    releaseSpeechAfterInterruption("Voice commands paused because Cuevora was in the background. Turn them on again to listen.")
                 }
             }
             .onChange(of: session.phase) { updateAwake() }
             .onChange(of: speech.commandToken) { handleVoice(speech.latestCommand) }
             .onChange(of: speech.events.count) { updateAdaptiveSpeed() }
-            .fullScreenCover(isPresented: $showRecording) {
+            .fullScreenCover(isPresented: $showRecording, onDismiss: {
+                speech.setRecordingInProgress(false)
+                releaseSpeechAfterInterruption("Voice commands stayed off after recording. Turn them on again if you want them.")
+            }) {
                 RecordingView(script: script, preferences: preferences)
             }
             .sheet(isPresented: $showRehearsal) {
@@ -163,15 +168,25 @@ struct PlayerView: View {
     }
 
     private var ink: Color { session.theme == .light ? .black : .white }
+    /// The control deck uses its own ink. The script ink is white on a dark prompt, and that white was landing on a light tray.
+    private var deckIsLight: Bool { session.theme == .light }
+    private var deckFill: Color {
+        deckIsLight ? Color(white: 0.96) : Color(red: 0.09, green: 0.09, blue: 0.11)
+    }
+    private var deckInk: Color { deckIsLight ? .black : .white }
+    private var deckMuted: Color { deckInk.opacity(0.72) }
+    private var deckButtonFill: Color {
+        deckIsLight ? Color.black.opacity(0.08) : Color.white.opacity(0.16)
+    }
 
     private var playerChrome: some View {
         HStack(spacing: 12) {
-            roundButton("Done", systemImage: "xmark") { dismiss() }
+            roundButton("Done", systemImage: "xmark", ink: ink, fill: ink.opacity(0.18)) { dismiss() }
             Text(script.displayTitle)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
-            roundButton("Record", systemImage: "video.fill") { openRecording() }
+            roundButton("Record", systemImage: "video.fill", ink: ink, fill: ink.opacity(0.18)) { openRecording() }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 16)
@@ -179,7 +194,7 @@ struct PlayerView: View {
     }
 
     private var transport: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             ProgressView(value: progress)
                 .tint(CuevoraTheme.primary)
                 .accessibilityLabel("Estimated progress")
@@ -191,18 +206,18 @@ struct PlayerView: View {
                     Text("About \(ReadTime.clock(remaining)) left")
                 }
                 .font((presentation.prominentEstimates ? Font.body : Font.caption).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(deckMuted)
                 .accessibilityElement(children: .combine)
             }
             if presentation.theme != session.theme {
                 Text("High contrast is on, so the prompt uses the high-contrast theme.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(deckMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 18) {
-                roundButton("Reset", systemImage: "backward.end.fill") { reset() }
-                roundButton("Back 10 percent", systemImage: "gobackward.10") { seek(by: -0.1) }
+                roundButton("Reset", systemImage: "backward.end.fill", ink: deckInk, fill: deckButtonFill) { reset() }
+                roundButton("Back 10 percent", systemImage: "gobackward.10", ink: deckInk, fill: deckButtonFill) { seek(by: -0.1) }
                 Button(playFeedback.visibleLabel, systemImage: playFeedback.visibleLabel == "Pause" ? "pause.fill" : "play.fill") { togglePlay() }
                     .font(.title)
                     .labelStyle(.iconOnly)
@@ -210,23 +225,22 @@ struct PlayerView: View {
                     .frame(width: 64, height: 64)
                     .background(CuevoraTheme.primary, in: Circle())
                     .accessibilityLabel(playFeedback.visibleLabel)
-                roundButton("Forward 10 percent", systemImage: "goforward.10") { seek(by: 0.1) }
+                roundButton("Forward 10 percent", systemImage: "goforward.10", ink: deckInk, fill: deckButtonFill) { seek(by: 0.1) }
                 optionsMenu
             }
             if presentation.showSpeedControl { speedControls }
-            if presentation.showAppearanceControls { appearanceControls }
             if let message = speech.message, voiceOn {
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(deckMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(deckFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-        .foregroundStyle(ink)
     }
 
     private var optionsMenu: some View {
@@ -247,12 +261,13 @@ struct PlayerView: View {
         }
         .font(.title3)
         .labelStyle(.iconOnly)
+        .foregroundStyle(deckInk)
         .frame(width: 44, height: 44)
-        .background(.ultraThinMaterial, in: Circle())
+        .background(deckButtonFill, in: Circle())
     }
 
     private var speedControls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
                 Text("Speed")
                 Slider(value: speedBinding, in: 1...10, step: 0.5, onEditingChanged: { editing in
@@ -261,6 +276,7 @@ struct PlayerView: View {
                         manualOverrideUntil = Date().addingTimeInterval(8)
                     }
                 })
+                .tint(CuevoraTheme.primary)
                 Text(session.speed.formatted(.number.precision(.fractionLength(1))))
                     .monospacedDigit()
                     .frame(width: 32, alignment: .trailing)
@@ -281,42 +297,59 @@ struct PlayerView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .tint(selected ? CuevoraTheme.primary : .secondary)
+                    .tint(selected ? CuevoraTheme.primary : deckInk)
                     .accessibilityLabel("Speed \(Int(preset))")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
                 Text(speedNote)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(deckMuted)
+            }
+            if presentation.showAppearanceControls {
+                Button {
+                    showTextControls.toggle()
+                } label: {
+                    HStack {
+                        Text(showTextControls ? "Hide text size" : "Text size")
+                        Spacer()
+                        Image(systemName: showTextControls ? "chevron.up" : "chevron.down")
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(deckInk)
+                .accessibilityLabel(showTextControls ? "Hide text size" : "Show text size")
+                if showTextControls {
+                    labeledSlider("Text", value: $session.fontSize, range: 16...72, step: 1) {
+                        Text("\(Int(session.fontSize))")
+                    }
+                    labeledSlider("Spacing", value: $session.lineSpacing, range: 1...3, step: 0.1) {
+                        Text(session.lineSpacing.formatted(.number.precision(.fractionLength(1))))
+                    }
+                }
             }
         }
         .font(.caption)
+        .foregroundStyle(deckInk)
     }
 
-    private var appearanceControls: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("Text")
-                Slider(value: $session.fontSize, in: 16...72, step: 1)
-                Text("\(Int(session.fontSize))").monospacedDigit().frame(width: 32, alignment: .trailing)
-            }
-            HStack {
-                Text("Spacing")
-                Slider(value: $session.lineSpacing, in: 1...3, step: 0.1)
-                Text(session.lineSpacing.formatted(.number.precision(.fractionLength(1))))
-                    .monospacedDigit()
-                    .frame(width: 32, alignment: .trailing)
-            }
+    private func labeledSlider<Value: BinaryFloatingPoint, Readout: View>(_ title: String, value: Binding<Value>, range: ClosedRange<Value>, step: Value.Stride, readout: () -> Readout) -> some View where Value.Stride: BinaryFloatingPoint {
+        HStack {
+            Text(title)
+            Slider(value: value, in: range, step: step)
+                .tint(CuevoraTheme.primary)
+            readout()
+                .monospacedDigit()
+                .frame(width: 32, alignment: .trailing)
         }
-        .font(.caption)
     }
 
-    private func roundButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func roundButton(_ title: String, systemImage: String, ink: Color, fill: Color, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: systemImage, action: action)
             .labelStyle(.iconOnly)
             .font(.body.weight(.semibold))
+            .foregroundStyle(ink)
             .frame(width: 44, height: 44)
-            .background(.ultraThinMaterial, in: Circle())
+            .background(fill, in: Circle())
             .accessibilityLabel(title)
     }
 
@@ -420,6 +453,12 @@ struct PlayerView: View {
         } else {
             speedNote = "Fixed speed"
         }
+    }
+
+    private func releaseSpeechAfterInterruption(_ reason: String) {
+        guard voiceOn else { return }
+        voiceOn = false
+        speech.stop(reason: reason)
     }
 
     private func openRecording() {
