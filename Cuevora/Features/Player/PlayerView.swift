@@ -168,11 +168,11 @@ struct PlayerView: View {
     }
 
     private var ink: Color { session.theme == .light ? .black : .white }
-    /// The tray stays light. The round controls are a darker gray so they stay visible on it.
+    /// The tray stays light. Round controls use the brand purple so they stay darker than that surface. Play remains the larger one.
     private var deckFill: Color { Color(white: 0.96) }
     private var deckInk: Color { .black }
     private var deckMuted: Color { Color.black.opacity(0.62) }
-    private var deckButtonFill: Color { Color(white: 0.28) }
+    private var deckButtonFill: Color { CuevoraTheme.primary }
     private var deckButtonInk: Color { .white }
 
     private var playerChrome: some View {
@@ -292,8 +292,8 @@ struct PlayerView: View {
                             Text(preset.formatted(.number.precision(.fractionLength(0))))
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .tint(selected ? CuevoraTheme.primary : deckInk)
+                    .buttonStyle(.borderedProminent)
+                    .tint(selected ? CuevoraTheme.primary : CuevoraTheme.primary.opacity(0.72))
                     .accessibilityLabel("Speed \(Int(preset))")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
