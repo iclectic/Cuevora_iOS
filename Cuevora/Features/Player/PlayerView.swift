@@ -168,25 +168,21 @@ struct PlayerView: View {
     }
 
     private var ink: Color { session.theme == .light ? .black : .white }
-    /// The control deck uses its own ink. The script ink is white on a dark prompt, and that white was landing on a light tray.
-    private var deckIsLight: Bool { session.theme == .light }
-    private var deckFill: Color {
-        deckIsLight ? Color(white: 0.96) : Color(red: 0.09, green: 0.09, blue: 0.11)
-    }
-    private var deckInk: Color { deckIsLight ? .black : .white }
-    private var deckMuted: Color { deckInk.opacity(0.72) }
-    private var deckButtonFill: Color {
-        deckIsLight ? Color.black.opacity(0.08) : Color.white.opacity(0.16)
-    }
+    /// The tray stays light. The round controls are a darker gray so they stay visible on it.
+    private var deckFill: Color { Color(white: 0.96) }
+    private var deckInk: Color { .black }
+    private var deckMuted: Color { Color.black.opacity(0.62) }
+    private var deckButtonFill: Color { Color(white: 0.28) }
+    private var deckButtonInk: Color { .white }
 
     private var playerChrome: some View {
         HStack(spacing: 12) {
-            roundButton("Done", systemImage: "xmark", ink: ink, fill: ink.opacity(0.18)) { dismiss() }
+            roundButton("Done", systemImage: "xmark", ink: deckButtonInk, fill: deckButtonFill) { dismiss() }
             Text(script.displayTitle)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
-            roundButton("Record", systemImage: "video.fill", ink: ink, fill: ink.opacity(0.18)) { openRecording() }
+            roundButton("Record", systemImage: "video.fill", ink: deckButtonInk, fill: deckButtonFill) { openRecording() }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, 16)
@@ -216,8 +212,8 @@ struct PlayerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 18) {
-                roundButton("Reset", systemImage: "backward.end.fill", ink: deckInk, fill: deckButtonFill) { reset() }
-                roundButton("Back 10 percent", systemImage: "gobackward.10", ink: deckInk, fill: deckButtonFill) { seek(by: -0.1) }
+                roundButton("Reset", systemImage: "backward.end.fill", ink: deckButtonInk, fill: deckButtonFill) { reset() }
+                roundButton("Back 10 percent", systemImage: "gobackward.10", ink: deckButtonInk, fill: deckButtonFill) { seek(by: -0.1) }
                 Button(playFeedback.visibleLabel, systemImage: playFeedback.visibleLabel == "Pause" ? "pause.fill" : "play.fill") { togglePlay() }
                     .font(.title)
                     .labelStyle(.iconOnly)
@@ -225,7 +221,7 @@ struct PlayerView: View {
                     .frame(width: 64, height: 64)
                     .background(CuevoraTheme.primary, in: Circle())
                     .accessibilityLabel(playFeedback.visibleLabel)
-                roundButton("Forward 10 percent", systemImage: "goforward.10", ink: deckInk, fill: deckButtonFill) { seek(by: 0.1) }
+                roundButton("Forward 10 percent", systemImage: "goforward.10", ink: deckButtonInk, fill: deckButtonFill) { seek(by: 0.1) }
                 optionsMenu
             }
             if presentation.showSpeedControl { speedControls }
@@ -261,7 +257,7 @@ struct PlayerView: View {
         }
         .font(.title3)
         .labelStyle(.iconOnly)
-        .foregroundStyle(deckInk)
+        .foregroundStyle(deckButtonInk)
         .frame(width: 44, height: 44)
         .background(deckButtonFill, in: Circle())
     }
