@@ -24,6 +24,7 @@ final class OnDeviceSpeech: NSObject, ObservableObject {
     private var quickFailures = 0
     private var taskStartedAt = Date()
     private var heardSpeechInTask = false
+    private var lastResultAt = Date.distantPast
 
     var localeIdentifier: String { Locale.current.identifier }
 
@@ -129,8 +130,11 @@ final class OnDeviceSpeech: NSObject, ObservableObject {
                     self.heardSpeechInTask = true
                     self.quickFailures = 0
                     let text = result.bestTranscription.formattedString
+                    let now = Date()
+                    let afterSilence = !result.isFinal && now.timeIntervalSince(self.lastResultAt) > VoiceCommandStream.silenceGap
+                    self.lastResultAt = now
                     self.lastTranscript = text
-                    self.commandStream.update(text)
+                    self.commandStream.update(text, afterSilence: afterSilence)
                     if result.isFinal {
                         self.recordFinal(text, confidence: Double(result.bestTranscription.segments.last?.confidence ?? 0))
                         self.settleCommand()
