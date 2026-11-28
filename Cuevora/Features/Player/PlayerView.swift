@@ -187,6 +187,7 @@ struct PlayerView: View {
         .foregroundStyle(ink)
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private var transport: some View {
