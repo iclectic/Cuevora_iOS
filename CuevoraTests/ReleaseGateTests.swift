@@ -37,6 +37,7 @@ final class ReleaseGateTests: XCTestCase {
         XCTAssertTrue(project.contains("CURRENT_PROJECT_VERSION = \(ReleaseClaims.buildNumber);"))
         XCTAssertTrue(project.contains("IPHONEOS_DEPLOYMENT_TARGET = 17.0;"))
         XCTAssertFalse(project.contains("DEVELOPMENT_TEAM"))
+        XCTAssertEqual(project.components(separatedBy: "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;").count - 1, 2)
         let permissions = [
             "Cuevora uses the camera to preview and record video while you read. The script is not added to the video.",
             "Cuevora uses the microphone to record audio with your video, and for on-device voice commands when you turn them on.",
@@ -46,6 +47,13 @@ final class ReleaseGateTests: XCTestCase {
         for sentence in permissions {
             XCTAssertTrue(project.contains(sentence), sentence)
         }
+    }
+
+    /// App Store Connect rejects a marketing icon with an alpha channel. PNG colour type 2 is RGB without alpha.
+    func testAppIconHasNoAlphaChannel() throws {
+        let icon = try Data(contentsOf: repoFile("Cuevora/Assets.xcassets/AppIcon.appiconset/AppIcon.png"))
+        XCTAssertGreaterThan(icon.count, 25)
+        XCTAssertEqual(icon[25], 2)
     }
 
     private func repoFile(_ path: String) -> URL {

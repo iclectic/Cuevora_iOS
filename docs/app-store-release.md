@@ -62,6 +62,7 @@ Match these to `docs/privacy-data-inventory.md` and to `Cuevora/PrivacyInfo.xcpr
 - Data collected by Cuevora: none.
 - Camera, microphone, speech recognition, and Photos: used only for the actions in the permission table. Audio for speech is on-device. Disk space is checked so a recording can start or stop, reason `E174.1`, and the number is not sent off the device.
 - Third-party SDKs: none.
+- Export compliance: the app sets `ITSAppUsesNonExemptEncryption` to `NO`. It has no network code and no encryption of its own, so App Store Connect should not ask the encryption question for each build.
 
 ## Age rating facts for the current questionnaire
 
