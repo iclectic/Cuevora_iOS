@@ -135,6 +135,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cuevora;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Cuevora uses the camera to preview and record video while you read. The script is not added to the video.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Cuevora uses the microphone to record audio with your video, and for on-device voice commands when you turn them on.";
@@ -169,6 +170,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Cuevora;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSRequiresIPhoneOS = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Cuevora uses the camera to preview and record video while you read. The script is not added to the video.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Cuevora uses the microphone to record audio with your video, and for on-device voice commands when you turn them on.";
